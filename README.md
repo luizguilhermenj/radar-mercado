@@ -38,10 +38,19 @@ data/
 
 ## Rodar local
 
+Use Node.js 24.x. O módulo nativo better-sqlite3 precisa ser instalado com a mesma versão de Node usada para iniciar o servidor.
+
 ```bash
-npm install
+npm ci
 npm start
 ```
+
+## Render
+
+- Build Command `npm ci`
+- Start Command `npm start`
+- Se `NODE_VERSION` estiver definido no painel, use `24.x` ou remova a variável para respeitar o `package.json`.
+- Ao mudar de versão do Node, use **Manual Deploy → Clear build cache & deploy**.
 
 ## Variáveis opcionais
 
