@@ -4,8 +4,14 @@ const { getMarketSnapshot, getEventsSnapshot } = require('../services/market');
 
 const router = express.Router();
 
-router.get('/events', requireAuth, (req, res) => {
-  res.json(getEventsSnapshot());
+router.get('/events', requireAuth, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json(await getEventsSnapshot());
+  } catch (error) {
+    console.error('Erro em /api/events:', error.message);
+    res.status(503).json({ error: 'Calendário econômico temporariamente indisponível.', source: 'biquote' });
+  }
 });
 
 router.get('/quotes', requireAuth, async (req, res) => {

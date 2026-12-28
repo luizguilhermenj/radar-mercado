@@ -322,81 +322,68 @@ function prefixarNumero(valor) {
   return n >= 0 ? `+${n.toFixed(2)}` : n.toFixed(2);
 }
 
-function formatarHoraEvento(time) { return time || '--:--'; }
-function gerarEstrelas(impacto) { const n = Number(impacto ?? 0); return !Number.isFinite(n) || n <= 0 ? '-' : '★'.repeat(n); }
-function parseNumeroEvento(valor) {
-  if (valor == null) return null;
-  const limpo = String(valor).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
-  return limpo ? Number(limpo[0]) : null;
+function escapeEvento(value) {
+  return String(value ?? '--').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
 }
-
+function gerarEstrelas(impacto) { return impacto === 3 ? '★★★' : '★★'; }
+function minutosParaEvento(timestamp) {
+  const time = Date.parse(timestamp);
+  return Number.isFinite(time) ? Math.ceil((time - Date.now()) / 60000) : null;
+}
 function interpretarEvento(evento) {
-  if (evento.actual == null || evento.forecast == null) return { surpresa: 'Sem dado comparável ainda', vies: 'Viés ainda indefinido', classe: 'macro-bias-neutral' };
-  const actual = parseNumeroEvento(evento.actual);
-  const forecast = parseNumeroEvento(evento.forecast);
-  if (actual == null || forecast == null) return { surpresa: 'Comparação indisponível', vies: 'Viés ainda indefinido', classe: 'macro-bias-neutral' };
-  const nome = String(evento.event || '').toLowerCase();
-  const hawkish = ['payroll', 'non farm', 'adp', 'cpi', 'inflation', 'ppi', 'core', 'employment', 'jobs', 'wage'].some(term => nome.includes(term));
-  if (actual > forecast) return hawkish ? { surpresa: 'Acima do consenso', vies: 'Viés: bolsa - / juros +', classe: 'macro-bias-neg' } : { surpresa: 'Acima do consenso', vies: 'Viés: leitura positiva para risco', classe: 'macro-bias-pos' };
-  if (actual < forecast) return hawkish ? { surpresa: 'Abaixo do consenso', vies: 'Viés: bolsa + / juros -', classe: 'macro-bias-pos' } : { surpresa: 'Abaixo do consenso', vies: 'Viés: leitura negativa para risco', classe: 'macro-bias-neg' };
-  return { surpresa: 'Em linha com o consenso', vies: 'Viés: neutro', classe: 'macro-bias-neutral' };
+  if (evento.actual == null || evento.forecast == null) return 'Sem dado comparável ainda';
+  const actual = parseFloat(evento.actual);
+  const forecast = parseFloat(evento.forecast);
+  if (!Number.isFinite(actual) || !Number.isFinite(forecast)) return 'Comparação indisponível';
+  return actual > forecast ? 'Acima do consenso' : actual < forecast ? 'Abaixo do consenso' : 'Em linha com o consenso';
 }
-
-function minutosParaEvento(time) {
-  if (!time) return null;
-  const [h, m] = String(time).split(':').map(Number);
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
-  const now = new Date();
-  const eventDate = new Date();
-  eventDate.setHours(h, m, 0, 0);
-  return Math.round((eventDate.getTime() - now.getTime()) / 60000);
-}
-
-function renderizarProximosEventos(eventos) {
-  const root = document.getElementById('macroUpcoming');
+function renderizarEventos(rootId, eventos, upcoming) {
+  const root = document.getElementById(rootId);
   if (!root) return;
-  if (!Array.isArray(eventos) || !eventos.length) {
-    root.innerHTML = '<div class="macro-empty">Nenhum evento relevante restante para hoje.</div>';
+  const validos = Array.isArray(eventos) ? eventos.filter(e => e.impact === 2 || e.impact === 3) : [];
+  if (!validos.length) {
+    root.innerHTML = '<div class="macro-empty">' + (upcoming ? 'Nenhum evento relevante restante para hoje.' : 'Nenhum evento relevante com horário passado ou resultado hoje.') + '</div>';
     return;
   }
-  root.innerHTML = eventos.map((evento) => {
-    const minutos = minutosParaEvento(evento.time);
-    let countdown = 'Horário do dia';
-    if (minutos != null) {
-      if (minutos > 0) countdown = `Em ${minutos} min`;
-      else if (minutos === 0) countdown = 'Saindo agora';
-      else countdown = 'Horário já passou';
-    }
-    return `<div class="macro-event"><div class="macro-event-top"><div class="macro-event-title">${evento.countryFlag || '🌐'} ${evento.event || 'Evento'}</div><div class="macro-event-time">${formatarHoraEvento(evento.time)}</div></div><div class="macro-event-impact">Impacto <span class="macro-impact-stars">${gerarEstrelas(evento.impact)}</span></div><div class="macro-event-meta">Previsto: ${evento.forecast ?? '--'}</div><div class="macro-event-meta">${countdown}</div></div>`;
+  root.innerHTML = validos.map(evento => {
+    const minutos = minutosParaEvento(evento.timestamp);
+    const status = evento.status === 'released' ? interpretarEvento(evento)
+      : evento.status === 'pending' ? 'Sem resultado publicado / evento sem indicador numérico'
+      : minutos === null ? 'Horário a confirmar'
+      : minutos > 0 ? 'Em ' + minutos + ' min' : 'Aguardando atualização';
+    return '<div class="macro-event"><div class="macro-event-top"><div class="macro-event-title">' +
+      escapeEvento(evento.countryFlag || '🌐') + ' ' + escapeEvento(evento.event) +
+      '</div><div class="macro-event-time">' + escapeEvento(evento.time || 'A confirmar') +
+      '</div></div><div class="macro-event-impact">' + escapeEvento(evento.countryName || evento.country) +
+      ' · Impacto <span class="macro-impact-stars">' + gerarEstrelas(evento.impact) +
+      '</span></div><div class="macro-event-meta">Anterior: ' + escapeEvento(evento.previous) +
+      ' · Previsto: ' + escapeEvento(evento.forecast) +
+      '</div><div class="macro-event-meta">Divulgado: ' + escapeEvento(evento.actual) +
+      '</div><div class="macro-event-meta">' + escapeEvento(status) + '</div></div>';
   }).join('');
 }
-
-function renderizarEventosDivulgados(eventos) {
-  const root = document.getElementById('macroReleased');
-  if (!root) return;
-  if (!Array.isArray(eventos) || !eventos.length) {
-    root.innerHTML = '<div class="macro-empty">Nenhum evento relevante divulgado hoje.</div>';
-    return;
-  }
-  root.innerHTML = eventos.map((evento) => {
-    const leitura = interpretarEvento(evento);
-    return `<div class="macro-event"><div class="macro-event-top"><div class="macro-event-title">${evento.countryFlag || '🌐'} ${evento.event || 'Evento'}</div><div class="macro-event-time">${formatarHoraEvento(evento.time)}</div></div><div class="macro-event-impact">Impacto <span class="macro-impact-stars">${gerarEstrelas(evento.impact)}</span></div><div class="macro-event-meta">Previsto: ${evento.forecast ?? '--'}</div><div class="macro-event-meta">Divulgado: ${evento.actual ?? '--'}</div><div class="macro-event-bias ${leitura.classe}">${leitura.surpresa}</div><div class="macro-event-bias ${leitura.classe}">${leitura.vies}</div></div>`;
-  }).join('');
-}
-
 async function atualizarEventosMacro() {
+  const status = document.getElementById('macroSourceStatus');
   try {
     const response = await fetch('/api/events', { cache: 'no-store' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) throw new Error('HTTP ' + response.status);
     const data = await response.json();
-    renderizarProximosEventos(data.upcoming);
-    renderizarEventosDivulgados(data.released);
+    renderizarEventos('macroUpcoming', data.upcoming, true);
+    renderizarEventos('macroReleased', data.released, false);
+    if (status) {
+      const time = new Date(data.updatedAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+      status.textContent = 'Fonte: biquote · Horário de Brasília · ' +
+        (data.stale ? 'Dados em cache desde ' : 'Atualizado às ') + time;
+    }
   } catch (error) {
     console.error('Erro ao atualizar eventos macro:', error);
-    const upcoming = document.getElementById('macroUpcoming');
-    const released = document.getElementById('macroReleased');
-    if (upcoming) upcoming.innerHTML = '<div class="macro-empty">Falha ao carregar próximos eventos.</div>';
-    if (released) released.innerHTML = '<div class="macro-empty">Falha ao carregar eventos divulgados.</div>';
+    if (status) status.textContent = 'Calendário indisponível · tentando novamente em breve';
+    for (const id of ['macroUpcoming', 'macroReleased']) {
+      const root = document.getElementById(id);
+      if (root) root.innerHTML = '<div class="macro-empty">Não foi possível consultar os eventos reais.</div>';
+    }
   }
 }
 

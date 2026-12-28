@@ -68,3 +68,11 @@ Copie `.env.example` se quiser personalizar:
 - `data/auth.db` é um banco local e não deve ser versionado em produção.
 - o projeto agora usa apenas `src/server.js` como entrada.
 - arquivos legados duplicados da raiz foram removidos para evitar editar a versão errada.
+
+## Calendário econômico
+
+O endpoint autenticado `/api/events` consulta a API pública da biquote (https://biquote.io/api/calendar), sem chave. Exibe somente eventos de importância média e alta do dia corrente no fuso `America/Sao_Paulo`, com valores anterior, previsto e divulgado, quando disponíveis. O horário exato só aparece quando o provedor o confirma. Eventos sem resultado numérico não são tratados como divulgados. A consulta é compartilhada em cache por 30 segundos; em caso de erro, o cache do mesmo dia pode ser exibido por até 10 minutos, sinalizado como desatualizado. Sem dados válidos, a interface informa indisponibilidade (não utiliza dados simulados).
+
+Antes de comercializar o painel, valide a cobertura, a latência e as condições de redistribuição do provedor. Os eventos podem não ter os mesmos níveis de importância que Profit/Investing e os títulos são fornecidos pela fonte.
+
+Teste local: `node --test test/events.test.js`.

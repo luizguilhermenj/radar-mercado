@@ -1,34 +1,128 @@
-function buildMockEvents() {
-  return [
-    { time: '09:00', event: 'Produção Industrial', country: 'BR', countryFlag: '🇧🇷', impact: 2, forecast: '0.4%', actual: '0.6%' },
-    { time: '09:30', event: 'Non Farm Payroll', country: 'US', countryFlag: '🇺🇸', impact: 3, forecast: '210K', actual: null },
-    { time: '11:00', event: 'Oil Inventories', country: 'US', countryFlag: '🇺🇸', impact: 2, forecast: '-2.1M', actual: null },
-    { time: '15:00', event: 'Fed Speech', country: 'US', countryFlag: '🇺🇸', impact: 2, forecast: '--', actual: null }
-  ];
+const TIME_ZONE = 'America/Sao_Paulo';
+const SOURCE = 'biquote';
+const CACHE_MS = 30_000;
+const RETRY_MS = 30_000;
+const MAX_STALE_MS = 10 * 60_000;
+const DAY_MS = 86_400_000;
+
+const dayFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit'
+});
+const timeFormat = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
+const countryNames = new Intl.DisplayNames(['pt-BR'], { type: 'region' });
+
+function dayKey(date) {
+  return dayFormat.format(date);
 }
 
-function getEventsSnapshot() {
-  const now = new Date();
-  const withTime = buildMockEvents().map((event) => {
-    const [hours, minutes] = String(event.time || '00:00').split(':').map(Number);
-    const eventDate = new Date(now);
-    eventDate.setHours(hours || 0, minutes || 0, 0, 0);
-    return { ...event, eventDate };
-  });
-
-  const upcoming = withTime
-    .filter((event) => event.eventDate >= now)
-    .sort((a, b) => a.eventDate - b.eventDate)
-    .slice(0, 3)
-    .map(({ eventDate, ...event }) => event);
-
-  const released = withTime
-    .filter((event) => event.eventDate < now)
-    .sort((a, b) => b.eventDate - a.eventDate)
-    .slice(0, 5)
-    .map(({ eventDate, ...event }) => event);
-
-  return { upcoming, released, mode: 'mock' };
+function flag(code) {
+  return /^[A-Z]{2}$/.test(code)
+    ? String.fromCodePoint(...[...code].map(letter => 127397 + letter.charCodeAt(0)))
+    : '🌐';
 }
 
-module.exports = { getEventsSnapshot };
+function displayValue(value, unit, multiplier) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const suffix = { thousands: 'K', millions: 'M', billions: 'B', trillions: 'T' }[multiplier] || '';
+  return String(value) + suffix + (unit === 'percent' ? '%' : '');
+}
+
+function normalizeEvents(rows, now) {
+  if (!Array.isArray(rows)) throw new Error('Resposta inválida do calendário.');
+  const today = dayKey(now);
+  const seen = new Set();
+  const events = [];
+  for (const row of rows) {
+    if (!row || !['medium', 'high'].includes(row.importance) || row.type === 'holiday') continue;
+    if (typeof row.name !== 'string' || !row.name.trim() || typeof row.time !== 'string') continue;
+    const date = new Date(row.time);
+    if (!Number.isFinite(date.getTime())) continue;
+    const exact = row.timeMode === 'exact';
+    if ((exact ? dayKey(date) : row.time.slice(0, 10)) !== today) continue;
+    const id = String(row.id || [row.eventId, row.time, row.name].join(':'));
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const country = String(row.countryCode || '').toUpperCase();
+    const actual = displayValue(row.actual, row.unit, row.multiplier);
+    events.push({
+      id, event: row.name.trim(), country,
+      countryName: /^[A-Z]{2}$/.test(country) ? countryNames.of(country) : country,
+      countryFlag: flag(country), impact: row.importance === 'high' ? 3 : 2,
+      time: exact ? timeFormat.format(date) : null,
+      timestamp: exact ? date.toISOString() : null,
+      actual, forecast: displayValue(row.forecast, row.unit, row.multiplier),
+      previous: displayValue(row.previous, row.unit, row.multiplier),
+      status: actual !== null ? 'released' : exact && date <= now ? 'pending' : 'scheduled'
+    });
+  }
+  return events;
+}
+
+function snapshot(events, now, fetchedAt, stale = false) {
+  const updated = events.map(event => ({
+    ...event,
+    status: event.actual !== null ? 'released'
+      : event.timestamp && Date.parse(event.timestamp) <= now.getTime() ? 'pending' : 'scheduled'
+  }));
+  const sortTime = event => event.timestamp ? Date.parse(event.timestamp) : Infinity;
+  return {
+    upcoming: updated.filter(event => event.status === 'scheduled').sort((a, b) => sortTime(a) - sortTime(b)),
+    released: updated.filter(event => event.status !== 'scheduled').sort((a, b) =>
+      (b.timestamp ? Date.parse(b.timestamp) : 0) - (a.timestamp ? Date.parse(a.timestamp) : 0)),
+    mode: stale ? 'cached-fallback' : 'live',
+    source: SOURCE, timezone: TIME_ZONE, date: dayKey(now),
+    updatedAt: new Date(fetchedAt).toISOString(), stale
+  };
+}
+
+function createCalendarService({ fetchImpl = globalThis.fetch, clock = () => new Date() } = {}) {
+  let cached = null;
+  let inflight = null;
+  let retryAfter = 0;
+  async function refresh(now) {
+    const day = dayKey(now);
+    // Request a padded UTC window and filter by the actual local calendar day.
+    // This also preserves date-only events without implying a release time.
+    const midnightUtc = Date.parse(day + 'T00:00:00Z');
+    const url = new URL('https://biquote.io/api/calendar');
+    url.searchParams.set('from', new Date(midnightUtc - 4 * 3_600_000).toISOString());
+    url.searchParams.set('to', new Date(midnightUtc + DAY_MS + 4 * 3_600_000).toISOString());
+    url.searchParams.set('importance', 'medium');
+    url.searchParams.set('limit', '500');
+    const response = await fetchImpl(url, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) throw new Error('Calendário indisponível (HTTP ' + response.status + ').');
+    const rows = await response.json();
+    // A full page could be truncated by the upstream; never claim completeness.
+    if (Array.isArray(rows) && rows.length >= 500) throw new Error('Limite de eventos atingido.');
+    const events = normalizeEvents(rows, now);
+    cached = { day, events, fetchedAt: clock().getTime() };
+    retryAfter = 0;
+    return snapshot(events, clock(), cached.fetchedAt);
+  }
+  function staleOrError(now) {
+    if (cached && cached.day === dayKey(now) && now.getTime() - cached.fetchedAt <= MAX_STALE_MS) {
+      return snapshot(cached.events, now, cached.fetchedAt, true);
+    }
+    throw new Error('Calendário econômico indisponível no momento.');
+  }
+  async function getEventsSnapshot() {
+    const now = clock();
+    if (cached && cached.day === dayKey(now) && now.getTime() - cached.fetchedAt < CACHE_MS) {
+      return snapshot(cached.events, now, cached.fetchedAt);
+    }
+    if (inflight) return inflight;
+    if (now.getTime() < retryAfter) return staleOrError(now);
+    inflight = refresh(now)
+      .catch(() => { retryAfter = clock().getTime() + RETRY_MS; return staleOrError(clock()); })
+      .finally(() => { inflight = null; });
+    return inflight;
+  }
+  return { getEventsSnapshot };
+}
+const { getEventsSnapshot } = createCalendarService();
+module.exports = { getEventsSnapshot, createCalendarService, normalizeEvents };
