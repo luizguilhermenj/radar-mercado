@@ -342,9 +342,10 @@ function interpretarEvento(evento) {
 function renderizarEventos(rootId, eventos, upcoming) {
   const root = document.getElementById(rootId);
   if (!root) return;
-  const validos = Array.isArray(eventos) ? eventos.filter(e => e.impact === 2 || e.impact === 3) : [];
+  const validos = Array.isArray(eventos) ? eventos.filter(e => ['BR', 'US'].includes(e.country) && (e.impact === 2 || e.impact === 3) &&
+    (upcoming ? e.status === 'scheduled' && (!e.timestamp || Date.parse(e.timestamp) > Date.now()) : e.status === 'released')) : [];
   if (!validos.length) {
-    root.innerHTML = '<div class="macro-empty">' + (upcoming ? 'Nenhum evento relevante restante para hoje.' : 'Nenhum evento relevante com horário passado ou resultado hoje.') + '</div>';
+    root.innerHTML = '<div class="macro-empty">' + (upcoming ? 'Nenhum evento relevante restante para hoje.' : 'Nenhum resultado relevante divulgado hoje.') + '</div>';
     return;
   }
   root.innerHTML = validos.map(evento => {
@@ -374,7 +375,7 @@ async function atualizarEventosMacro() {
     renderizarEventos('macroReleased', data.released, false);
     if (status) {
       const time = new Date(data.updatedAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-      status.textContent = 'Fonte: biquote · Horário de Brasília · ' +
+      status.textContent = 'Fonte: biquote · Brasil e EUA · Horário de Brasília · ' +
         (data.stale ? 'Dados em cache desde ' : 'Atualizado às ') + time;
     }
   } catch (error) {

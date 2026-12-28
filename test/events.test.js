@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createCalendarService, normalizeEvents } = require('../src/services/market/events');
+const { translateEventName } = require('../src/services/market/event-names');
 const now = new Date('2026-12-28T15:00:00Z');
 const fixture = [
   { id:'1', name:'CPI', countryCode:'US', importance:'high', type:'indicator', timeMode:'exact', time:'2026-12-28T14:30:00Z', actual:0, forecast:1, previous:2, unit:'percent' },
@@ -9,6 +10,8 @@ const fixture = [
   { id:'4', name:'Yesterday local', countryCode:'BR', importance:'high', timeMode:'exact', time:'2026-12-28T02:00:00Z' },
   { id:'5', name:'Speech', countryCode:'US', importance:'medium', timeMode:'exact', time:'2026-12-28T14:00:00Z', actual:null },
   { id:'6', name:'Tentative', countryCode:'BR', importance:'medium', timeMode:'tentative', time:'2026-12-28T00:00:00Z', actual:null },
+  { id:'8', name:'GDP', countryCode:'CN', importance:'high', timeMode:'exact', time:'2026-12-28T16:00:00Z' },
+  { id:'9', name:'GDP', countryCode:'US', importance:'high', timeMode:'exact', time:'2026-12-29T04:00:00Z' },
   { id:'7', name:'Holiday', countryCode:'BR', importance:'medium', type:'holiday', timeMode:'date', time:'2026-12-28T00:00:00Z' }
 ];
 
@@ -16,6 +19,8 @@ test('normalizes medium and high events, local date, exact time and zero actual'
   const events = normalizeEvents([...fixture, fixture[0]], now);
   assert.deepEqual(events.map(e => e.id), ['1','2','5','6']);
   assert.equal(events[0].actual, '0%');
+  assert.equal(events[0].event, 'Índice de Preços ao Consumidor (CPI)');
+  assert.equal(events[0].eventOriginal, 'CPI');
   assert.equal(events[0].time, '11:30');
   assert.equal(events[0].impact, 3);
   assert.equal(events[1].impact, 2);
@@ -32,6 +37,7 @@ test('shares cache, classifies releases and exposes stale fallback without mocks
     fetchImpl: async url => {
       calls++;
       assert.equal(url.searchParams.get('importance'), 'medium');
+      assert.equal(url.searchParams.get('countries'), 'BR,US');
       if (fail) throw new Error('network');
       return { ok:true, json:async () => fixture };
     }
@@ -41,7 +47,7 @@ test('shares cache, classifies releases and exposes stale fallback without mocks
   assert.deepEqual(a,b);
   assert.equal(a.mode,'live');
   assert.deepEqual(a.upcoming.map(e=>e.id),['2','6']);
-  assert.deepEqual(a.released.map(e=>e.id),['1','5']);
+  assert.deepEqual(a.released.map(e=>e.id),['1']);
   fail = true;
   clock = new Date(now.getTime()+31000);
   const stale = await service.getEventsSnapshot();
@@ -56,4 +62,31 @@ test('empty real calendar is valid and invalid payload fails', async () => {
   assert.deepEqual(empty.upcoming, []);
   assert.deepEqual(empty.released, []);
   await assert.rejects(make({error:'bad'}).getEventsSnapshot(), /indisponível/);
+});
+
+test('translates common Brazilian and US releases without fabricating unknown names', () => {
+  assert.equal(translateEventName('Bank Lending MoM (Nov)'), 'Empréstimos Bancários (mensal) (NOV)');
+  assert.equal(translateEventName('BCB Focus Market Readout'), 'Relatório Focus do BCB');
+  assert.equal(translateEventName('Goods Trade Balance Prelim (Nov)'), 'Balança Comercial de Bens preliminar (NOV)');
+  assert.equal(translateEventName('Retail Inventories Ex Autos MoM'), 'Estoques do Varejo sem Automóveis (mensal)');
+  assert.equal(translateEventName('Dallas Fed Manufacturing Index (Dec)'), 'Índice de Manufatura do Fed de Dallas (DEZ)');
+  assert.equal(translateEventName('Payrolls Special Report'), 'Payrolls Special Report');
+});
+
+test('moves past scheduled events out of upcoming without marking them as released', async () => {
+  let clock = now;
+  const events = [{ id:'moving', name:'Payroll', countryCode:'US', importance:'high',
+    timeMode:'exact', time:'2026-12-28T15:00:10Z', actual:null }];
+  const service = createCalendarService({ clock:()=>clock,
+    fetchImpl:async()=>({ok:true,json:async()=>events}) });
+  assert.equal((await service.getEventsSnapshot()).upcoming.length, 1);
+  clock = new Date(now.getTime()+15000);
+  const after = await service.getEventsSnapshot();
+  assert.equal(after.upcoming.length, 0);
+  assert.equal(after.released.length, 0);
+  events[0].actual = 0;
+  clock = new Date(now.getTime()+31000);
+  const published = await service.getEventsSnapshot();
+  assert.equal(published.released.length, 1);
+  assert.equal(published.upcoming.length, 0);
 });

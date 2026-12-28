@@ -1,3 +1,5 @@
+const { translateEventName } = require('./event-names');
+const COUNTRIES = new Set(['BR', 'US']);
 const TIME_ZONE = 'America/Sao_Paulo';
 const SOURCE = 'biquote';
 const CACHE_MS = 30_000;
@@ -36,6 +38,8 @@ function normalizeEvents(rows, now) {
   const events = [];
   for (const row of rows) {
     if (!row || !['medium', 'high'].includes(row.importance) || row.type === 'holiday') continue;
+    const country = String(row.countryCode || '').trim().toUpperCase();
+    if (!COUNTRIES.has(country)) continue;
     if (typeof row.name !== 'string' || !row.name.trim() || typeof row.time !== 'string') continue;
     const date = new Date(row.time);
     if (!Number.isFinite(date.getTime())) continue;
@@ -44,10 +48,9 @@ function normalizeEvents(rows, now) {
     const id = String(row.id || [row.eventId, row.time, row.name].join(':'));
     if (seen.has(id)) continue;
     seen.add(id);
-    const country = String(row.countryCode || '').toUpperCase();
     const actual = displayValue(row.actual, row.unit, row.multiplier);
     events.push({
-      id, event: row.name.trim(), country,
+      id, event: translateEventName(row.name), eventOriginal: row.name.trim(), country, date: today,
       countryName: /^[A-Z]{2}$/.test(country) ? countryNames.of(country) : country,
       countryFlag: flag(country), impact: row.importance === 'high' ? 3 : 2,
       time: exact ? timeFormat.format(date) : null,
@@ -61,7 +64,7 @@ function normalizeEvents(rows, now) {
 }
 
 function snapshot(events, now, fetchedAt, stale = false) {
-  const updated = events.map(event => ({
+  const updated = events.filter(event => event.date === dayKey(now)).map(event => ({
     ...event,
     status: event.actual !== null ? 'released'
       : event.timestamp && Date.parse(event.timestamp) <= now.getTime() ? 'pending' : 'scheduled'
@@ -69,7 +72,7 @@ function snapshot(events, now, fetchedAt, stale = false) {
   const sortTime = event => event.timestamp ? Date.parse(event.timestamp) : Infinity;
   return {
     upcoming: updated.filter(event => event.status === 'scheduled').sort((a, b) => sortTime(a) - sortTime(b)),
-    released: updated.filter(event => event.status !== 'scheduled').sort((a, b) =>
+    released: updated.filter(event => event.status === 'released').sort((a, b) =>
       (b.timestamp ? Date.parse(b.timestamp) : 0) - (a.timestamp ? Date.parse(a.timestamp) : 0)),
     mode: stale ? 'cached-fallback' : 'live',
     source: SOURCE, timezone: TIME_ZONE, date: dayKey(now),
@@ -90,6 +93,7 @@ function createCalendarService({ fetchImpl = globalThis.fetch, clock = () => new
     url.searchParams.set('from', new Date(midnightUtc - 4 * 3_600_000).toISOString());
     url.searchParams.set('to', new Date(midnightUtc + DAY_MS + 4 * 3_600_000).toISOString());
     url.searchParams.set('importance', 'medium');
+    url.searchParams.set('countries', [...COUNTRIES].join(','));
     url.searchParams.set('limit', '500');
     const response = await fetchImpl(url, {
       headers: { Accept: 'application/json' },
