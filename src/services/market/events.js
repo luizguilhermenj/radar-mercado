@@ -118,7 +118,16 @@ function createCalendarService({ fetchImpl = globalThis.fetch, clock = () => new
     if (inflight) return inflight;
     if (now.getTime() < retryAfter) return staleOrError(now);
     inflight = refresh(now)
-      .catch(() => { retryAfter = clock().getTime() + RETRY_MS; return staleOrError(clock()); })
+      .catch((error) => {
+        // Keep the actual provider/network failure in server logs; clients get a generic message.
+        console.warn('[calendar] biquote refresh failed', {
+          name: error?.name,
+          message: error?.message,
+          cause: error?.cause?.code || error?.code || null
+        });
+        retryAfter = clock().getTime() + RETRY_MS;
+        return staleOrError(clock());
+      })
       .finally(() => { inflight = null; });
     return inflight;
   }
