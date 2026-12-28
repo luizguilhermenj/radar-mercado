@@ -36,7 +36,7 @@ test('shares cache, classifies releases and exposes stale fallback without mocks
     clock: () => clock,
     fetchImpl: async url => {
       calls++;
-      assert.equal(url.searchParams.get('importance'), 'medium');
+      assert.equal(url.searchParams.has('importance'), false);
       assert.equal(url.searchParams.get('countries'), 'BR,US');
       if (fail) throw new Error('network');
       return { ok:true, json:async () => fixture };
@@ -106,4 +106,26 @@ test('Focus report with no numeric result stays visible after scheduled time', a
   assert.equal(result.pending[0].time, '08:30');
   assert.equal(result.released.length, 0);
   assert.equal(result.upcoming.length, 0);
+});
+
+test('keeps benchmark BR/US releases when provider impact is low without admitting unrelated low-impact indicators', () => {
+  const data = [
+    { id:'bank', name:'Bank Lending MoM (Nov)', countryCode:'BR', importance:'low', type:'indicator', timeMode:'exact', time:'2026-12-28T11:30:00Z', actual:0.8, forecast:0.6, previous:0.4, unit:'percent' },
+    { id:'focus', name:'BCB Focus Market Readout', countryCode:'BR', importance:'low', type:'event', timeMode:'exact', time:'2026-12-28T11:30:00Z' },
+    { id:'dallas', name:'Dallas Fed Manufacturing Index', countryCode:'US', importance:'low', type:'indicator', timeMode:'exact', time:'2026-12-28T15:30:00Z' },
+    { id:'other-bank', name:'Bank Lending', countryCode:'US', importance:'low', type:'indicator', timeMode:'exact', time:'2026-12-28T11:30:00Z' },
+    { id:'low', name:'Other indicator', countryCode:'BR', importance:'low', timeMode:'exact', time:'2026-12-28T11:30:00Z' }
+  ];
+  const events = normalizeEvents(data, now);
+  assert.deepEqual(events.map(e=>e.id), ['bank','focus','dallas']);
+  assert.equal(events[0].actual, '0.8%');
+  assert.equal(events[0].impact, 2);
+  assert.equal(events[0].providerImpact, 1);
+  assert.equal(events[0].impactBasis, 'radar');
+  assert.equal(events[0].status, 'released');
+  assert.equal(events[1].impact, 3);
+  assert.equal(events[1].status, 'pending');
+  assert.equal(events[2].impact, 2);
+  assert.equal(events[2].status, 'scheduled');
+  assert.deepEqual(normalizeEvents([], now), []);
 });

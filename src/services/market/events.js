@@ -1,5 +1,23 @@
 const { translateEventName } = require('./event-names');
 const COUNTRIES = new Set(['BR', 'US']);
+// Minimum Radar classifications for releases explicitly identified as relevant
+// in the user's reference calendar. Never invent a release or its values.
+const relevance = [
+  { country: 'BR', key: 'bank-lending', minimum: 2, matches: /\b(?:bank\s+(?:lending|loans|credit)|loans\s+outstanding|empr[eé]stimos\s+banc[aá]rios)\b/i },
+  { country: 'BR', key: 'focus', minimum: 3, matches: /\bfocus\b/i },
+  { country: 'US', key: 'dallas-fed-manufacturing', minimum: 2, matches: /\bdallas\s+fed\s+(?:manufacturing|business\s+activity)\b/i }
+];
+
+function relevanceRule(country, name) {
+  return relevance.find(rule => rule.country === country && rule.matches.test(name));
+}
+
+function impactFor(row, country) {
+  const providerImpact = { low: 1, medium: 2, high: 3 }[row.importance] || 0;
+  const rule = relevanceRule(country, row.name);
+  const impact = Math.max(providerImpact, rule?.minimum || 0);
+  return { impact, providerImpact, impactBasis: impact > providerImpact ? 'radar' : 'biquote' };
+}
 const TIME_ZONE = 'America/Sao_Paulo';
 const SOURCE = 'biquote';
 const CACHE_MS = 30_000;
@@ -37,10 +55,12 @@ function normalizeEvents(rows, now) {
   const seen = new Set();
   const events = [];
   for (const row of rows) {
-    if (!row || !['medium', 'high'].includes(row.importance) || row.type === 'holiday') continue;
+    if (!row || row.type === 'holiday') continue;
     const country = String(row.countryCode || '').trim().toUpperCase();
     if (!COUNTRIES.has(country)) continue;
     if (typeof row.name !== 'string' || !row.name.trim() || typeof row.time !== 'string') continue;
+    const relevance = impactFor(row, country);
+    if (relevance.impact < 2) continue;
     const date = new Date(row.time);
     if (!Number.isFinite(date.getTime())) continue;
     const exact = row.timeMode === 'exact';
@@ -52,7 +72,7 @@ function normalizeEvents(rows, now) {
     events.push({
       id, event: translateEventName(row.name), eventOriginal: row.name.trim(), country, date: today,
       countryName: /^[A-Z]{2}$/.test(country) ? countryNames.of(country) : country,
-      countryFlag: flag(country), impact: row.importance === 'high' ? 3 : 2,
+      countryFlag: flag(country), ...relevance,
       time: exact ? timeFormat.format(date) : null,
       timestamp: exact ? date.toISOString() : null,
       actual, forecast: displayValue(row.forecast, row.unit, row.multiplier),
@@ -86,6 +106,7 @@ function createCalendarService({ fetchImpl = globalThis.fetch, clock = () => new
   let cached = null;
   let inflight = null;
   let retryAfter = 0;
+  let coverageSignature = null;
   async function refresh(now) {
     const day = dayKey(now);
     // Request a padded UTC window and filter by the actual local calendar day.
@@ -94,7 +115,7 @@ function createCalendarService({ fetchImpl = globalThis.fetch, clock = () => new
     const url = new URL('https://biquote.io/api/calendar');
     url.searchParams.set('from', new Date(midnightUtc - 4 * 3_600_000).toISOString());
     url.searchParams.set('to', new Date(midnightUtc + DAY_MS + 4 * 3_600_000).toISOString());
-    url.searchParams.set('importance', 'medium');
+    // Fetch all provider impact levels for BR/US; apply our own medium/high rule locally.
     url.searchParams.set('countries', [...COUNTRIES].join(','));
     url.searchParams.set('limit', '500');
     const response = await fetchImpl(url, {
@@ -106,6 +127,21 @@ function createCalendarService({ fetchImpl = globalThis.fetch, clock = () => new
     // A full page could be truncated by the upstream; never claim completeness.
     if (Array.isArray(rows) && rows.length >= 500) throw new Error('Limite de eventos atingido.');
     const events = normalizeEvents(rows, now);
+    // Only log changes in coverage for the three reference indicators so
+    // holiday schedules, missing data and provider classifications are distinguishable.
+    const coverage = relevance.map(rule => ({
+      key: rule.key,
+      rows: rows.filter(row => row && String(row.countryCode || '').trim().toUpperCase() === rule.country &&
+        typeof row.name === 'string' && rule.matches.test(row.name)).map(row => ({
+          name: row.name, time: row.time, impact: row.importance,
+          hasActual: row.actual != null
+        }))
+    }));
+    const signature = JSON.stringify([day, coverage]);
+    if (signature !== coverageSignature) {
+      console.info('[calendar] reference event coverage', JSON.stringify({ day, coverage }));
+      coverageSignature = signature;
+    }
     cached = { day, events, fetchedAt: clock().getTime() };
     retryAfter = 0;
     return snapshot(events, clock(), cached.fetchedAt);

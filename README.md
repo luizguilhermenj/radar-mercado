@@ -76,3 +76,5 @@ O endpoint autenticado `/api/events` consulta a API pública da biquote (https:/
 Antes de comercializar o painel, valide a cobertura, a latência e as condições de redistribuição do provedor. Os eventos podem não ter os mesmos níveis de importância que Profit/Investing e nomes inéditos podem exigir novas entradas no glossário.
 
 Teste local: `node --test test/events.test.js`.
+
+O servidor consulta todos os níveis de importância para BR/US e filtra localmente. Para os indicadores identificados no calendário de referência do usuário (Empréstimos Bancários do Brasil, Focus e Manufatura do Fed de Dallas), aplica-se uma classificação mínima de relevância do Radar de 2, 3 e 2 estrelas, respectivamente, quando o provedor atribui menos. A interface sinaliza os ajustes com `(Radar)`. Não são criados eventos ausentes na fonte. O log `[calendar] reference event coverage` registra mudanças na cobertura desses indicadores e permite identificar ausência ou divergência de classificação.

@@ -360,7 +360,7 @@ function renderizarEventos(rootId, eventos, mode) {
       '</div><div class="macro-event-time">' + escapeEvento(evento.time || 'A confirmar') +
       '</div></div><div class="macro-event-impact">' + escapeEvento(evento.countryName || evento.country) +
       ' · Impacto <span class="macro-impact-stars">' + gerarEstrelas(evento.impact) +
-      '</span></div><div class="macro-event-meta">Anterior: ' + escapeEvento(evento.previous) +
+      '</span>' + (evento.impactBasis === 'radar' ? ' (Radar)' : '') + '</div><div class="macro-event-meta">Anterior: ' + escapeEvento(evento.previous) +
       ' · Previsto: ' + escapeEvento(evento.forecast) +
       '</div><div class="macro-event-meta">Divulgado: ' + escapeEvento(evento.actual) +
       '</div><div class="macro-event-meta">' + escapeEvento(status) + '</div></div>';
