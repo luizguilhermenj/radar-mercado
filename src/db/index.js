@@ -1,9 +1,9 @@
-const Database = require('better-sqlite3');
+const { DatabaseSync } = require('node:sqlite');
 const bcrypt = require('bcryptjs');
 const { DB_PATH } = require('../config/paths');
 const { MASTER_USERNAME, MASTER_PASSWORD } = require('../constants/auth');
 
-const db = new Database(DB_PATH);
+const db = new DatabaseSync(DB_PATH, { timeout: 5000 });
 
 function migrateUsersTable() {
   db.exec(`

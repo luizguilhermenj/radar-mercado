@@ -38,7 +38,7 @@ data/
 
 ## Rodar local
 
-Use Node.js 24.x. O módulo nativo better-sqlite3 precisa ser instalado com a mesma versão de Node usada para iniciar o servidor.
+Use Node.js 24.x. A aplicação usa o SQLite integrado ao Node (`node:sqlite`).
 
 ```bash
 npm ci
