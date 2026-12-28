@@ -339,11 +339,12 @@ function interpretarEvento(evento) {
   if (!Number.isFinite(actual) || !Number.isFinite(forecast)) return 'Comparação indisponível';
   return actual > forecast ? 'Acima do consenso' : actual < forecast ? 'Abaixo do consenso' : 'Em linha com o consenso';
 }
-function renderizarEventos(rootId, eventos, upcoming) {
+function renderizarEventos(rootId, eventos, mode) {
+  const upcoming = mode === 'scheduled';
   const root = document.getElementById(rootId);
   if (!root) return;
   const validos = Array.isArray(eventos) ? eventos.filter(e => ['BR', 'US'].includes(e.country) && (e.impact === 2 || e.impact === 3) &&
-    (upcoming ? e.status === 'scheduled' && (!e.timestamp || Date.parse(e.timestamp) > Date.now()) : e.status === 'released')) : [];
+    (upcoming ? e.status === 'scheduled' && (!e.timestamp || Date.parse(e.timestamp) > Date.now()) : e.status === mode)) : [];
   if (!validos.length) {
     root.innerHTML = '<div class="macro-empty">' + (upcoming ? 'Nenhum evento relevante restante para hoje.' : 'Nenhum resultado relevante divulgado hoje.') + '</div>';
     return;
@@ -351,7 +352,7 @@ function renderizarEventos(rootId, eventos, upcoming) {
   root.innerHTML = validos.map(evento => {
     const minutos = minutosParaEvento(evento.timestamp);
     const status = evento.status === 'released' ? interpretarEvento(evento)
-      : evento.status === 'pending' ? 'Sem resultado publicado / evento sem indicador numérico'
+      : evento.status === 'pending' ? 'Horário transcorrido · publicação não confirmada pela fonte'
       : minutos === null ? 'Horário a confirmar'
       : minutos > 0 ? 'Em ' + minutos + ' min' : 'Aguardando atualização';
     return '<div class="macro-event"><div class="macro-event-top"><div class="macro-event-title">' +
@@ -371,8 +372,12 @@ async function atualizarEventosMacro() {
     const response = await fetch('/api/events', { cache: 'no-store' });
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const data = await response.json();
-    renderizarEventos('macroUpcoming', data.upcoming, true);
-    renderizarEventos('macroReleased', data.released, false);
+    renderizarEventos('macroUpcoming', data.upcoming, 'scheduled');
+    renderizarEventos('macroReleased', data.released, 'released');
+    const pendingGroup = document.getElementById('macroPendingGroup');
+    const pending = Array.isArray(data.pending) ? data.pending : [];
+    if (pendingGroup) pendingGroup.hidden = pending.length === 0;
+    if (pending.length) renderizarEventos('macroPending', pending, 'pending');
     if (status) {
       const time = new Date(data.updatedAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
       status.textContent = 'Fonte: biquote · Brasil e EUA · Horário de Brasília · ' +
@@ -381,6 +386,8 @@ async function atualizarEventosMacro() {
   } catch (error) {
     console.error('Erro ao atualizar eventos macro:', error);
     if (status) status.textContent = 'Calendário indisponível · tentando novamente em breve';
+    const pendingGroup = document.getElementById('macroPendingGroup');
+    if (pendingGroup) pendingGroup.hidden = true;
     for (const id of ['macroUpcoming', 'macroReleased']) {
       const root = document.getElementById(id);
       if (root) root.innerHTML = '<div class="macro-empty">Não foi possível consultar os eventos reais.</div>';

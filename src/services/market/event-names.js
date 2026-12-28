@@ -1,6 +1,10 @@
 // Portuguese market terminology, independent of the provider's English labels.
 // Specific expressions precede generic ones to preserve the economic meaning.
 const terms = [
+  [/\b(?:BCB|Central\s+Bank\s+of\s+Brazil)\s+Focus\b(?!\s+(?:Market\s+)?(?:Readout|Report|Survey|Bulletin))/gi, 'Relatório Focus do BCB'],
+  [/\bRetail\s+(?:Trade\s+)?Inventories\s+Excl\.?\s+Autos?\b/gi, 'Estoques do Varejo sem Automóveis'],
+  [/\b(\d+)[-\s]Year\s+Note\s+Auction\b/gi, 'Leilão de Títulos do Tesouro de $1 Anos'],
+  [/\bCFTC\s+BRL\s+Non-Commercial\s+Net\s+Positions\b/gi, 'Posições Líquidas Especulativas em Real (CFTC)'],
   [/\b(?:BCB\s+)?Focus\s+(?:Market\s+)?(?:Readout|Report|Survey|Bulletin)\b|\b(?:Brazil(?:ian)?\s+)?Focus\s+Market\s+Readout\b/gi, 'Relatório Focus do BCB'],
   [/\b(?:Bank\s+Lending|Bank\s+Loans|Bank\s+Credit|Loans\s+Outstanding)\b/gi, 'Empréstimos Bancários'],
   [/\b(?:Advance\s+)?(?:Goods\s+Trade\s+Balance|Trade\s+Balance\s+of\s+Goods)\b/gi, 'Balança Comercial de Bens'],

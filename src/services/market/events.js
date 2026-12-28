@@ -72,6 +72,8 @@ function snapshot(events, now, fetchedAt, stale = false) {
   const sortTime = event => event.timestamp ? Date.parse(event.timestamp) : Infinity;
   return {
     upcoming: updated.filter(event => event.status === 'scheduled').sort((a, b) => sortTime(a) - sortTime(b)),
+    pending: updated.filter(event => event.status === 'pending').sort((a, b) =>
+      Date.parse(b.timestamp) - Date.parse(a.timestamp)),
     released: updated.filter(event => event.status === 'released').sort((a, b) =>
       (b.timestamp ? Date.parse(b.timestamp) : 0) - (a.timestamp ? Date.parse(a.timestamp) : 0)),
     mode: stale ? 'cached-fallback' : 'live',

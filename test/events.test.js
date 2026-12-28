@@ -48,6 +48,7 @@ test('shares cache, classifies releases and exposes stale fallback without mocks
   assert.equal(a.mode,'live');
   assert.deepEqual(a.upcoming.map(e=>e.id),['2','6']);
   assert.deepEqual(a.released.map(e=>e.id),['1']);
+  assert.deepEqual(a.pending.map(e=>e.id),['5']);
   fail = true;
   clock = new Date(now.getTime()+31000);
   const stale = await service.getEventsSnapshot();
@@ -84,9 +85,25 @@ test('moves past scheduled events out of upcoming without marking them as releas
   const after = await service.getEventsSnapshot();
   assert.equal(after.upcoming.length, 0);
   assert.equal(after.released.length, 0);
+  assert.equal(after.pending.length, 1);
   events[0].actual = 0;
   clock = new Date(now.getTime()+31000);
   const published = await service.getEventsSnapshot();
   assert.equal(published.released.length, 1);
   assert.equal(published.upcoming.length, 0);
+  assert.equal(published.pending.length, 0);
+});
+
+test('Focus report with no numeric result stays visible after scheduled time', async () => {
+  const service = createCalendarService({ clock:()=>now,
+    fetchImpl:async()=>({ok:true,json:async()=>[
+      {id:'focus', name:'BCB Focus Market Readout', countryCode:'BR', importance:'high',
+       type:'event', timeMode:'exact', time:'2026-12-28T11:30:00Z', actual:null, forecast:null}
+    ]}) });
+  const result = await service.getEventsSnapshot();
+  assert.equal(result.pending.length, 1);
+  assert.equal(result.pending[0].event, 'Relatório Focus do BCB');
+  assert.equal(result.pending[0].time, '08:30');
+  assert.equal(result.released.length, 0);
+  assert.equal(result.upcoming.length, 0);
 });
