@@ -78,3 +78,7 @@ Antes de comercializar o painel, valide a cobertura, a latência e as condiçõe
 Teste local: `node --test test/events.test.js`.
 
 O servidor consulta todos os níveis de importância para BR/US e filtra localmente. Para os indicadores identificados no calendário de referência do usuário (Empréstimos Bancários do Brasil, Focus e Manufatura do Fed de Dallas), aplica-se uma classificação mínima de relevância do Radar de 2, 3 e 2 estrelas, respectivamente, quando o provedor atribui menos. A interface sinaliza os ajustes com `(Radar)`. Não são criados eventos ausentes na fonte. O log `[calendar] reference event coverage` registra mudanças na cobertura desses indicadores e permite identificar ausência ou divergência de classificação.
+
+## Comparação com Investing.com (homologação)
+
+A página /app inclui o widget oficial de calendário econômico do Investing.com em português, com parâmetros de Brasil (32), EUA (5), importância média/alta (2,3), agenda diária e seletor de fuso. O iframe só é carregado quando o usuário consulta os termos e aciona o botão de carregamento. O parâmetro de fuso foi adotado de um exemplo publicado do widget brasileiro e deve ser conferido no navegador (GMT-3 para Brasília). O calendário da biquote permanece abaixo para comparação. Os dados do iframe não alimentam o Radar Score nem o endpoint /api/events. Antes de disponibilizar comercialmente, confirme as condições do provedor. 

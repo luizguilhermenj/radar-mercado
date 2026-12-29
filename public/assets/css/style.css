@@ -1344,3 +1344,46 @@ body::before {
     flex-direction: column;
   }
 }
+
+/* Widget oficial de calendário econômico — comparação na homologação. */
+.investing-calendar {
+  margin-top: 24px;
+  margin-bottom: 18px;
+  min-width: 0;
+}
+.investing-calendar-consent:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 0;
+}
+.investing-calendar-frame {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 12px;
+  background: #fff;
+}
+.investing-calendar-frame[hidden],
+.investing-calendar-consent[hidden] {
+  display: none;
+}
+.investing-calendar-frame iframe {
+  display: block;
+  width: 100%;
+  min-width: 600px;
+  height: 490px;
+  border: 0;
+}
+.investing-calendar a {
+  color: #9ed8ff;
+  text-decoration: underline;
+}
+.investing-calendar-credit {
+  margin-top: 12px;
+  line-height: 1.5;
+}
+.investing-calendar-credit a:last-child {
+  margin-left: 10px;
+}

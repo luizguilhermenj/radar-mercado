@@ -395,6 +395,20 @@ async function atualizarEventosMacro() {
   }
 }
 
+function configurarCalendarioInvesting() {
+  const button = document.getElementById('investingCalendarLoad');
+  const consent = document.getElementById('investingCalendarConsent');
+  const wrap = document.getElementById('investingCalendarWrap');
+  const frame = document.getElementById('investingCalendarFrame');
+  if (!button || !consent || !wrap || !frame) return;
+  button.addEventListener('click', () => {
+    frame.src = frame.dataset.src;
+    wrap.hidden = false;
+    consent.hidden = true;
+  }, { once: true });
+}
+
+configurarCalendarioInvesting();
 setInterval(atualizarRadar, 4000);
 setInterval(atualizarEventosMacro, 30000);
 atualizarRadar();
