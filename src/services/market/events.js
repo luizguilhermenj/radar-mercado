@@ -1,4 +1,7 @@
 const { translateEventName } = require('./event-names');
+const { identify, mergeEvents, surprise } = require('./event-identity');
+const { fgvProvider, ibgeProvider, bcbCreditProvider, bcbFocusProvider } = require('./official-events');
+const { apiOilProvider } = require('./api-oil-schedule');
 const COUNTRIES = new Set(['BR', 'US']);
 // Minimum Radar classifications for releases explicitly identified as relevant
 // in the user's reference calendar. Never invent a release or its values.
@@ -15,8 +18,8 @@ function relevanceRule(country, name) {
 function impactFor(row, country) {
   const providerImpact = { low: 1, medium: 2, high: 3 }[row.importance] || 0;
   const rule = relevanceRule(country, row.name);
-  const impact = Math.max(providerImpact, rule?.minimum || 0);
-  return { impact, providerImpact, impactBasis: impact > providerImpact ? 'radar' : 'biquote' };
+  const impact = Math.max(providerImpact, rule?.minimum || 0, identify(country,row.name)?.impact || 0);
+  return { impact, providerImpact, impactBasis: impact > providerImpact ? 'radar' : (row.source && row.source !== 'biquote' ? 'radar' : 'biquote') };
 }
 const TIME_ZONE = 'America/Sao_Paulo';
 const SOURCE = 'biquote';
@@ -68,25 +71,29 @@ function normalizeEvents(rows, now) {
     const id = String(row.id || [row.eventId, row.time, row.name].join(':'));
     if (seen.has(id)) continue;
     seen.add(id);
-    const actual = displayValue(row.actual, row.unit, row.multiplier);
+    const actual = exact && date > now ? null : displayValue(row.actual, row.unit, row.multiplier);
     events.push({
       id, event: translateEventName(row.name), eventOriginal: row.name.trim(), country, date: today,
+      period: typeof row.period === 'string' && /^\d{4}-\d{2}/.test(row.period) ? row.period.slice(0,7) : null,
+      source: row.source || SOURCE, sourceUrl: row.sourceUrl || null, timeApproximate: row.timeApproximate === true, published: row.published === true,
       countryName: /^[A-Z]{2}$/.test(country) ? countryNames.of(country) : country,
       countryFlag: flag(country), ...relevance,
       time: exact ? timeFormat.format(date) : null,
       timestamp: exact ? date.toISOString() : null,
-      actual, forecast: displayValue(row.forecast, row.unit, row.multiplier),
+      actual, actualSource: actual !== null ? row.source || SOURCE : null, forecast: displayValue(row.forecast, row.unit, row.multiplier),
+      forecastSource: displayValue(row.forecast,row.unit,row.multiplier) !== null ? row.source || SOURCE : null,
       previous: displayValue(row.previous, row.unit, row.multiplier),
-      status: actual !== null ? 'released' : exact && date <= now ? 'pending' : 'scheduled'
+      status: actual !== null || row.published === true ? 'released' : exact && date <= now ? 'pending' : 'scheduled'
     });
   }
   return events;
 }
 
-function snapshot(events, now, fetchedAt, stale = false) {
+function snapshot(events, now, fetchedAt, stale = false, sourceStatus = {}) {
   const updated = events.filter(event => event.date === dayKey(now)).map(event => ({
     ...event,
-    status: event.actual !== null ? 'released'
+    surprise: surprise(event.actual,event.forecast),
+    status: event.actual !== null || event.published ? 'released'
       : event.timestamp && Date.parse(event.timestamp) <= now.getTime() ? 'pending' : 'scheduled'
   }));
   const sortTime = event => event.timestamp ? Date.parse(event.timestamp) : Infinity;
@@ -97,17 +104,18 @@ function snapshot(events, now, fetchedAt, stale = false) {
     released: updated.filter(event => event.status === 'released').sort((a, b) =>
       (b.timestamp ? Date.parse(b.timestamp) : 0) - (a.timestamp ? Date.parse(a.timestamp) : 0)),
     mode: stale ? 'cached-fallback' : 'live',
-    source: SOURCE, timezone: TIME_ZONE, date: dayKey(now),
+    source: Object.keys(sourceStatus).some(s=>s!==SOURCE) ? 'híbrido' : SOURCE, sourceStatus, timezone: TIME_ZONE, date: dayKey(now),
     updatedAt: new Date(fetchedAt).toISOString(), stale
   };
 }
 
-function createCalendarService({ fetchImpl = globalThis.fetch, clock = () => new Date() } = {}) {
+function createCalendarService({ fetchImpl = globalThis.fetch, clock = () => new Date(), supplementalProviders = {} } = {}) {
   let cached = null;
   let inflight = null;
   let retryAfter = 0;
   let coverageSignature = null;
-  async function refresh(now) {
+  const providerCache = new Map();
+  async function fetchBiquote(now) {
     const day = dayKey(now);
     // Request a padded UTC window and filter by the actual local calendar day.
     // This also preserves date-only events without implying a release time.
@@ -142,20 +150,47 @@ function createCalendarService({ fetchImpl = globalThis.fetch, clock = () => new
       console.info('[calendar] reference event coverage', JSON.stringify({ day, coverage }));
       coverageSignature = signature;
     }
-    cached = { day, events, fetchedAt: clock().getTime() };
-    retryAfter = 0;
-    return snapshot(events, clock(), cached.fetchedAt);
+    return events;
+  }
+  async function refresh(now) {
+    const day = dayKey(now);
+    const providers = {biquote: () => fetchBiquote(now),
+      ...Object.fromEntries(Object.entries(supplementalProviders).map(([name,provider]) =>
+        [name, async () => normalizeEvents(await provider(fetchImpl, now), now)]))};
+    const entries = await Promise.allSettled(Object.values(providers).map(fn => fn()));
+    const sourceStatus = {};
+    const events = [];
+    let success = 0;
+    Object.keys(providers).forEach((name,i) => {
+      const entry=entries[i];
+      if(entry.status==='fulfilled'){
+        providerCache.set(name,{day,events:entry.value,fetchedAt:clock().getTime()});
+        events.push(...entry.value);sourceStatus[name]=name === 'API (agenda)' ? 'agenda' : 'live';
+        if(name !== 'API (agenda)' || entry.value.length) success++;
+      } else {
+        console.warn('[calendar] '+name+' refresh failed',entry.reason?.message);
+        const prev=providerCache.get(name);
+        if(prev && prev.day===day && now.getTime()-prev.fetchedAt<=MAX_STALE_MS){
+          events.push(...prev.events);sourceStatus[name]='cached';
+        }else sourceStatus[name]='unavailable';
+      }
+    });
+    if(!success)throw new Error('Nenhuma fonte respondeu.');
+    const merged=mergeEvents(events);
+    cached={day,events:merged,fetchedAt:clock().getTime(),sourceStatus};
+    retryAfter=0;
+    return snapshot(merged,clock(),cached.fetchedAt,false,sourceStatus);
   }
   function staleOrError(now) {
     if (cached && cached.day === dayKey(now) && now.getTime() - cached.fetchedAt <= MAX_STALE_MS) {
-      return snapshot(cached.events, now, cached.fetchedAt, true);
+      return snapshot(cached.events, now, cached.fetchedAt, true,cached.sourceStatus);
     }
     throw new Error('Calendário econômico indisponível no momento.');
   }
   async function getEventsSnapshot() {
     const now = clock();
     if (cached && cached.day === dayKey(now) && now.getTime() - cached.fetchedAt < CACHE_MS) {
-      return snapshot(cached.events, now, cached.fetchedAt);
+      return snapshot(cached.events, now, cached.fetchedAt,false,cached.sourceStatus);
     }
     if (inflight) return inflight;
     if (now.getTime() < retryAfter) return staleOrError(now);
@@ -175,5 +210,6 @@ function createCalendarService({ fetchImpl = globalThis.fetch, clock = () => new
   }
   return { getEventsSnapshot };
 }
-const { getEventsSnapshot } = createCalendarService();
+const { getEventsSnapshot } = createCalendarService({ supplementalProviders: {'FGV/SGS':fgvProvider,IBGE:ibgeProvider,'BCB Crédito':bcbCreditProvider,'BCB Focus':bcbFocusProvider,'API (agenda)':apiOilProvider} });
 module.exports = { getEventsSnapshot, createCalendarService, normalizeEvents };
+
