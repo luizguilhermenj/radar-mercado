@@ -69,16 +69,19 @@ Copie `.env.example` se quiser personalizar:
 - o projeto agora usa apenas `src/server.js` como entrada.
 - arquivos legados duplicados da raiz foram removidos para evitar editar a versão errada.
 
-## Calendário econômico
+## Calendário econômico híbrido
 
-O endpoint autenticado `/api/events` consulta a API pública da biquote (https://biquote.io/api/calendar), sem chave. Exibe somente eventos do Brasil (BR) e dos Estados Unidos (US), de importância média e alta do dia corrente no fuso `America/Sao_Paulo`, com valores anterior, previsto e divulgado, quando disponíveis. O horário exato só aparece quando o provedor o confirma. Próximos eventos: somente programados para o dia corrente, ainda sem resultado, com horário futuro ou a confirmar. Divulgados: somente eventos com resultado informado; eventos com horário passado e sem resultado ficam visíveis na subseção de eventos transcorridos, sem serem classificados falsamente como confirmados. Os títulos são traduzidos por um glossário local de termos econômicos, preservando o original para eventos sem tradução cadastrada. A consulta é compartilhada em cache por 30 segundos; em caso de erro, o cache do mesmo dia pode ser exibido por até 10 minutos, sinalizado como desatualizado. Sem dados válidos, a interface informa indisponibilidade (não utiliza dados simulados).
+O endpoint autenticado `/api/events` consulta o Biquote (calendário geral, previsões quando disponíveis) e fontes complementares sem chave paga:
 
-Antes de comercializar o painel, valide a cobertura, a latência e as condições de redistribuição do provedor. Os eventos podem não ter os mesmos níveis de importância que Profit/Investing e nomes inéditos podem exigir novas entradas no glossário.
+- FGV IBRE: agenda oficial do IGP-M; resultado mensal via BCB SGS 189, com alternativa de título da divulgação oficial datada.
+- IBGE: API pública de releases para taxa de desocupação, com período de referência e horário oficial de publicação.
+- BCB: agenda oficial de estatísticas monetárias e de crédito, com variação mensal calculada sobre a série SGS 20539; agenda Focus e confirmação do PDF da edição (sem transformar o relatório em um valor numérico).
+- American Petroleum Institute: agenda WSB publicada em 10/11/2026, incluindo 29/12/2026 e 2027; horário aproximado convertido de Nova York para Brasília. Datas podem mudar e precisam ser atualizadas anualmente. Não acessa resultados reservados a assinantes.
 
-Teste local: `node --test test/events.test.js`.
+O calendário mantém exclusivamente Brasil/EUA e médio/alto impacto do dia corrente em `America/Sao_Paulo`. As regras de relevância Radar complementam a importância do fornecedor. O IGP-M e o Focus não são descartados apenas porque o Biquote os classificou como baixos. Não cria resultados, datas ou previsões fictícias.
 
-O servidor consulta todos os níveis de importância para BR/US e filtra localmente. Para os indicadores identificados no calendário de referência do usuário (Empréstimos Bancários do Brasil, Focus e Manufatura do Fed de Dallas), aplica-se uma classificação mínima de relevância do Radar de 2, 3 e 2 estrelas, respectivamente, quando o provedor atribui menos. A interface sinaliza os ajustes com `(Radar)`. Não são criados eventos ausentes na fonte. O log `[calendar] reference event coverage` registra mudanças na cobertura desses indicadores e permite identificar ausência ou divergência de classificação.
+A consolidação usa país, dia, indicador canônico e período quando disponível. Para séries semelhantes, preserva diferenças mensal/anual e ajuste sazonal; eventos não mapeados só são fundidos quando o nome normalizado e horário/ID coincidem. Fonte oficial com valor disponível precede o Biquote, que complementa campos ausentes. As fontes são identificadas na interface. Verde/vermelho significam surpresa numérica acima/abaixo da previsão (não sinal direcional de WIN/WDO); sem previsão comparável, neutro. Os demais nomes usam glossário em português.
 
-## Comparação com Investing.com (homologação)
+Cache compartilhado de 30 segundos e fallback individual do mesmo dia por até dez minutos; falha parcial aparece no status. Resultados não confirmados permanecem pendentes depois do horário. A agenda não implica garantia de cobertura completa ou igualdade das previsões com o Profit. Não há widget externo.
 
-A página /app inclui o widget oficial de calendário econômico do Investing.com em português, com parâmetros de Brasil (32), EUA (5), importância média/alta (2,3), agenda diária e seletor de fuso. O iframe só é carregado quando o usuário consulta os termos e aciona o botão de carregamento. O parâmetro de fuso foi adotado de um exemplo publicado do widget brasileiro e deve ser conferido no navegador (GMT-3 para Brasília). O calendário da biquote permanece abaixo para comparação. Os dados do iframe não alimentam o Radar Score nem o endpoint /api/events. Antes de disponibilizar comercialmente, confirme as condições do provedor. 
+Testes: `node --test test/*.test.js`. A integração inicial cobre os indicadores brasileiros acima e agenda WSB; ampliar IBGE, FRED/BLS/EIA e cobertura de consenso exige validação adicional antes de redistribuição comercial.

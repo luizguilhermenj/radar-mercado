@@ -333,11 +333,16 @@ function minutosParaEvento(timestamp) {
   return Number.isFinite(time) ? Math.ceil((time - Date.now()) / 60000) : null;
 }
 function interpretarEvento(evento) {
-  if (evento.actual == null || evento.forecast == null) return 'Sem dado comparável ainda';
-  const actual = parseFloat(evento.actual);
-  const forecast = parseFloat(evento.forecast);
-  if (!Number.isFinite(actual) || !Number.isFinite(forecast)) return 'Comparação indisponível';
-  return actual > forecast ? 'Acima do consenso' : actual < forecast ? 'Abaixo do consenso' : 'Em linha com o consenso';
+  if (evento.published && evento.actual == null) return 'Publicação confirmada pela fonte oficial';
+  const direction = evento.surprise;
+  if (direction == null) return 'Sem previsão comparável';
+  return direction > 0 ? 'Acima da previsão' : direction < 0 ? 'Abaixo da previsão' : 'Em linha com a previsão';
+}
+function classeSurpresa(evento) {
+  return evento.surprise === 1 ? 'macro-bias-pos' : evento.surprise === -1 ? 'macro-bias-neg' : 'macro-bias-neutral';
+}
+function valorMacro(value) {
+  return escapeEvento(value == null ? null : String(value).replace('.', ','));
 }
 function renderizarEventos(rootId, eventos, mode) {
   const upcoming = mode === 'scheduled';
@@ -356,14 +361,18 @@ function renderizarEventos(rootId, eventos, mode) {
       : minutos === null ? 'Horário a confirmar'
       : minutos > 0 ? 'Em ' + minutos + ' min' : 'Aguardando atualização';
     return '<div class="macro-event"><div class="macro-event-top"><div class="macro-event-title">' +
-      escapeEvento(evento.countryFlag || '🌐') + ' ' + escapeEvento(evento.event) +
-      '</div><div class="macro-event-time">' + escapeEvento(evento.time || 'A confirmar') +
+      escapeEvento(evento.countryFlag || '🌐') + ' ' + escapeEvento(evento.event) + (evento.period ? ' · ' + escapeEvento(evento.period.split('-').reverse().join('/')) : '') +
+      '</div><div class="macro-event-time">' + escapeEvento((evento.timeApproximate ? '~' : '') + (evento.time || 'A confirmar')) +
       '</div></div><div class="macro-event-impact">' + escapeEvento(evento.countryName || evento.country) +
       ' · Impacto <span class="macro-impact-stars">' + gerarEstrelas(evento.impact) +
-      '</span>' + (evento.impactBasis === 'radar' ? ' (Radar)' : '') + '</div><div class="macro-event-meta">Anterior: ' + escapeEvento(evento.previous) +
-      ' · Previsto: ' + escapeEvento(evento.forecast) +
-      '</div><div class="macro-event-meta">Divulgado: ' + escapeEvento(evento.actual) +
-      '</div><div class="macro-event-meta">' + escapeEvento(status) + '</div></div>';
+      '</span>' + (evento.impactBasis === 'radar' ? ' (Radar)' : '') + '</div><div class="macro-event-meta">Anterior: ' + valorMacro(evento.previous) +
+      ' · Previsto: ' + valorMacro(evento.forecast) + (evento.forecastSource ? ' (' + escapeEvento(evento.forecastSource) + ')' : '') +
+      '</div><div class="macro-event-meta">Divulgado: <strong class="' + classeSurpresa(evento) + '">' +
+      (evento.published && evento.actual == null ? 'Publicado' : valorMacro(evento.actual)) +
+      '</strong>' + (evento.actualSource ? ' (' + escapeEvento(evento.actualSource) + ')' : '') +
+      '</div><div class="macro-event-meta ' + (evento.status === 'released' ? classeSurpresa(evento) : '') + '">' +
+      escapeEvento(status) + '</div><div class="macro-event-meta">Fontes: ' +
+      escapeEvento((evento.sources || [evento.source || 'biquote']).join(' · ')) + '</div></div>';
   }).join('');
 }
 async function atualizarEventosMacro() {
@@ -380,8 +389,14 @@ async function atualizarEventosMacro() {
     if (pending.length) renderizarEventos('macroPending', pending, 'pending');
     if (status) {
       const time = new Date(data.updatedAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-      status.textContent = 'Fonte: biquote · Brasil e EUA · Horário de Brasília · ' +
-        (data.stale ? 'Dados em cache desde ' : 'Atualizado às ') + time;
+      const sources = Object.entries(data.sourceStatus || {});
+      const available = sources.filter(([,state]) => ['live','agenda'].includes(state)).map(([name]) => name);
+      const offline = sources.filter(([,state]) => !['live','agenda'].includes(state)).map(([name,state]) => name + (state === 'cached' ? ' (cache)' : ' (indisponível)'));
+      status.textContent = 'Calendário híbrido · Brasil e EUA · Horário de Brasília · ' +
+        (data.stale ? 'Dados em cache desde ' : 'Atualizado às ') + time +
+        (available.length ? ' · Fontes: ' + available.join(', ') : '') +
+        (offline.length ? ' · Cobertura parcial: ' + offline.join(', ') : '') +
+        ' · Verde/vermelho: acima/abaixo da previsão, não direção do mercado';
     }
   } catch (error) {
     console.error('Erro ao atualizar eventos macro:', error);
@@ -395,20 +410,6 @@ async function atualizarEventosMacro() {
   }
 }
 
-function configurarCalendarioInvesting() {
-  const button = document.getElementById('investingCalendarLoad');
-  const consent = document.getElementById('investingCalendarConsent');
-  const wrap = document.getElementById('investingCalendarWrap');
-  const frame = document.getElementById('investingCalendarFrame');
-  if (!button || !consent || !wrap || !frame) return;
-  button.addEventListener('click', () => {
-    frame.src = frame.dataset.src;
-    wrap.hidden = false;
-    consent.hidden = true;
-  }, { once: true });
-}
-
-configurarCalendarioInvesting();
 setInterval(atualizarRadar, 4000);
 setInterval(atualizarEventosMacro, 30000);
 atualizarRadar();
@@ -416,3 +417,4 @@ atualizarEventosMacro();
 
 
 carregarSessaoDashboard();
+

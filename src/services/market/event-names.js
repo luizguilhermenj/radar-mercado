@@ -1,6 +1,13 @@
 // Portuguese market terminology, independent of the provider's English labels.
 // Specific expressions precede generic ones to preserve the economic meaning.
 const terms = [
+  [/\bCFTC\s+(Gold|Crude Oil|S&P 500|Nasdaq 100)\s+Non-Commercial\s+Net\s+Positions\b/gi, (_,asset) => 'Posições Líquidas Especulativas (CFTC) — '+({'gold':'Ouro','crude oil':'Petróleo Bruto','s&p 500':'S&P 500','nasdaq 100':'Nasdaq 100'}[asset.toLowerCase()])],
+  [/\bFGV\s+IGP-M\s+Inflation(?:\s+Index)?\b/gi, 'Inflação IGP-M'],
+  [/\bUnemployment Rate\s+3-months\b/gi, 'Taxa de Desemprego'],
+  [/\bS&P\/CS HPI Composite-20\b/gi, 'Índice de Preços de Imóveis S&P/CS Composto-20'],
+  [/\bn\.s\.a\./gi, 'sem ajuste sazonal'],
+  [/\bs\.a\./gi, 'com ajuste sazonal'],
+  [/\bAPI Weekly Crude Oil Stocks\b/gi, 'Estoques Semanais de Petróleo Bruto (API)'],
   [/\b(?:BCB|Central\s+Bank\s+of\s+Brazil)\s+Focus\b(?!\s+(?:Market\s+)?(?:Readout|Report|Survey|Bulletin))/gi, 'Relatório Focus do BCB'],
   [/\bRetail\s+(?:Trade\s+)?Inventories\s+Excl\.?\s+Autos?\b/gi, 'Estoques do Varejo sem Automóveis'],
   [/\b(\d+)[-\s]Year\s+Note\s+Auction\b/gi, 'Leilão de Títulos do Tesouro de $1 Anos'],
@@ -89,3 +96,4 @@ function translateEventName(name) {
 }
 
 module.exports = { translateEventName };
+
